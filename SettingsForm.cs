@@ -25,6 +25,8 @@ class Settings
     public bool CleanVolumeCache = true;
     public bool CleanRegistryCache = true;
     public bool CleanCombineLists = true;
+    public bool FollowPet = true;      // follow the Clack-Clack desktop pet window while it is running
+    public bool PawBadge = true;       // draw the memory ring as a cat paw print
     public bool Welcomed;              // the first-run hint has been shown
     public bool AutoUpdate = false;    // this modified build must not be replaced by upstream updates
     public string SkipVersion = "";    // "Skip this version" in the update window
@@ -61,6 +63,8 @@ class Settings
                 else if (k == "cleanVolumeCache") s.CleanVolumeCache = v != "0";
                 else if (k == "cleanRegistryCache") s.CleanRegistryCache = v != "0";
                 else if (k == "cleanCombineLists") s.CleanCombineLists = v != "0";
+                else if (k == "followPet") s.FollowPet = v != "0";
+                else if (k == "pawBadge") s.PawBadge = v != "0";
                 else if (k == "welcomed") s.Welcomed = v == "1";
                 else if (k == "autoUpdate") s.AutoUpdate = v != "0";
                 else if (k == "skipVersion") s.SkipVersion = v;
@@ -103,6 +107,8 @@ class Settings
             "cleanVolumeCache=" + (CleanVolumeCache ? "1" : "0") + "\r\n" +
             "cleanRegistryCache=" + (CleanRegistryCache ? "1" : "0") + "\r\n" +
             "cleanCombineLists=" + (CleanCombineLists ? "1" : "0") + "\r\n" +
+            "followPet=" + (FollowPet ? "1" : "0") + "\r\n" +
+            "pawBadge=" + (PawBadge ? "1" : "0") + "\r\n" +
             "welcomed=" + (Welcomed ? "1" : "0") + "\r\n" +
             "autoUpdate=" + (AutoUpdate ? "1" : "0") + "\r\n" +
             "skipVersion=" + SkipVersion + "\r\n" +
@@ -125,6 +131,7 @@ class SettingsForm : Form
 
     readonly ComboBox langBox = new ComboBox(), sizeBox = new ComboBox();
     readonly CheckBox autoBox = new CheckBox(), fsBox = new CheckBox(), tuckBox = new CheckBox(), updBox = new CheckBox(), cleanBox = new CheckBox();
+    readonly CheckBox followBox = new CheckBox(), pawBox = new CheckBox();
     readonly Button checkNow = new Button();
     readonly NumericUpDown delayBox = new NumericUpDown(), cleanEvery = new NumericUpDown();
     readonly TrackBar opBar = new TrackBar();
@@ -213,6 +220,11 @@ class SettingsForm : Form
             Row(t, cb, null);
         }
 
+        Check(followBox, Lang.T("set.followPet"), cur.FollowPet);
+        Row(t, followBox, null);
+        Check(pawBox, Lang.T("set.pawBadge"), cur.PawBadge);
+        Row(t, pawBox, null);
+
         opBar.Minimum = 40;
         opBar.Maximum = 100;
         opBar.TickFrequency = 10;
@@ -296,6 +308,8 @@ class SettingsForm : Form
         cleanBox.CheckedChanged += dirty;
         cleanEvery.ValueChanged += dirty;
         for (int i = 0; i < regionBoxes.Length; i++) regionBoxes[i].CheckedChanged += dirty;
+        followBox.CheckedChanged += dirty;
+        pawBox.CheckedChanged += dirty;
     }
 
     // Returns true when the language changed.
@@ -312,6 +326,8 @@ class SettingsForm : Form
         s.AutoClean = cleanBox.Checked;
         s.AutoCleanMinutes = (int)cleanEvery.Value;
         for (int i = 0; i < regionBoxes.Length; i++) CleanRegions.All[i].Set(s, regionBoxes[i].Checked);
+        s.FollowPet = followBox.Checked;
+        s.PawBadge = pawBox.Checked;
         bool langChanged = s.Language != current.Language;
         if (!ball.ApplySettings(s, autoBox.Checked))
             MessageBox.Show(this, Lang.T("set.saveFailed"), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);

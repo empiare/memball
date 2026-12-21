@@ -59,6 +59,8 @@ static class Lang
         { "region.registryCache", new[] { "注册表缓存 (Win8.1+)",    "Registry cache (Win8.1+)",                "Cache de registre (Win8.1+)" } },
         { "region.combineLists", new[] { "合并内存列表 (Win10+)",    "Combine memory lists (Win10+)",           "Fusionner les listes mémoire (Win10+)" } },
         { "clean.needAdmin", new[] { "没有可清理的区域：请以管理员身份运行（右键 → 以管理员身份重启）", "Nothing could be cleaned: run as administrator (right-click → Restart as administrator)", "Rien n'a pu être nettoyé : lancez en administrateur (clic droit → Redémarrer en administrateur)" } },
+        { "set.followPet",   new[] { "跟随 Clack-Clack 桌宠",         "Follow the Clack-Clack desktop pet",      "Suivre l'animal de bureau Clack-Clack" } },
+        { "set.pawBadge",    new[] { "猫爪印外观（内存环）",           "Cat paw badge (memory ring)",             "Empreinte de patte (anneau mémoire)" } },
         { "upd.disabled",    new[] { "这是修改版（MemBall 外观 + Mem Reduct 清理区域），已停用上游更新检查。", "This is a modified build (MemBall look + Mem Reduct clean areas); upstream update checks are disabled.", "Ceci est une version modifiée (apparence MemBall + zones de nettoyage Mem Reduct) ; la recherche de mises à jour est désactivée." } },
 
         // ending a program from the menu
