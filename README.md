@@ -1,5 +1,7 @@
 # MemBall
 
+> **Modified build** — MemBall's floating ball with Mem Reduct's full set of memory clean areas (8 areas, admin logon autostart). Based on [yydsyin/memball](https://github.com/yydsyin/memball); see [FORK.md](FORK.md) (中文) for what changed.
+
 **English** | [简体中文](README.zh-CN.md) | [Français](README.fr.md)
 
 A floating memory ball for Windows: it shows memory use and live network speed at the edge of your screen, and cleans memory in one click.
