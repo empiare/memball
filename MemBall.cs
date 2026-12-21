@@ -84,7 +84,6 @@ class MemBall : Form
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int idx);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -165,8 +164,8 @@ class MemBall : Form
     Point downAt;
     bool dragging, hover, hoverBadge, pressed;
     DateTime hoverStart;
-    Timer sampleTimer, animTimer, dockTimer, followTimer;
-    ToolStripMenuItem cleanItem, regionsItem, followItem, pawItem, hideItem, settingsItem, exitItem, trayExitItem, adminItem;
+    Timer sampleTimer, animTimer, dockTimer;
+    ToolStripMenuItem cleanItem, regionsItem, hideItem, settingsItem, exitItem, trayExitItem, adminItem;
     ToolStripMenuItem[] regionItems;
 
     MemBall()
@@ -195,13 +194,11 @@ class MemBall : Form
             regionItems[i] = new ToolStripMenuItem("", null, delegate { ToggleRegion(idx); });
             regionsItem.DropDownItems.Add(regionItems[i]);
         }
-        followItem = new ToolStripMenuItem("", null, delegate { ToggleFollowPet(); });
-        pawItem = new ToolStripMenuItem("", null, delegate { TogglePawBadge(); });
         hideItem = new ToolStripMenuItem("", null, delegate { SetUserHidden(!userHidden); });
         settingsItem = new ToolStripMenuItem("", null, delegate { OpenSettings(); });
         adminItem = new ToolStripMenuItem("", null, delegate { RestartAsAdmin(); });
         exitItem = new ToolStripMenuItem("", null, delegate { Exit(); });
-        menu.Items.AddRange(new ToolStripItem[] { cleanItem, regionsItem, followItem, pawItem, hideItem, settingsItem, adminItem, new ToolStripSeparator(), exitItem });
+        menu.Items.AddRange(new ToolStripItem[] { cleanItem, regionsItem, hideItem, settingsItem, adminItem, new ToolStripSeparator(), exitItem });
         menu.Opening += delegate { ApplyLanguage(); FillStats(menu); SyncRegionMenu(); };
         ContextMenuStrip = menu;
         ApplyLanguage();
@@ -209,11 +206,6 @@ class MemBall : Form
         sampleTimer = new Timer();
         sampleTimer.Interval = 1000;
         sampleTimer.Tick += delegate { Sample(); UpdateVisibility(); KeepOnTop(); AutoCleanTick(); Render(); UpdateTray(); };
-        // Follow the Clack-Clack desktop pet when it is running (FindWindow by class name is cheap).
-        followTimer = new Timer();
-        followTimer.Interval = 200;
-        followTimer.Tick += delegate { FollowPetTick(); };
-        followTimer.Start();
         nextAutoClean = DateTime.UtcNow.AddMinutes(settings.AutoCleanMinutes);
         animTimer = new Timer();
         animTimer.Interval = 16;
@@ -612,8 +604,6 @@ class MemBall : Form
     {
         for (int i = 0; i < regionItems.Length; i++)
             regionItems[i].Checked = CleanRegions.All[i].Get(settings);
-        followItem.Checked = settings.FollowPet;
-        pawItem.Checked = settings.PawBadge;
         adminItem.Visible = !IsElevated();
     }
 
@@ -622,43 +612,6 @@ class MemBall : Form
         CleanRegion r = CleanRegions.All[i];
         r.Set(settings, !r.Get(settings));
         try { settings.Save(SettingsFile); } catch (Exception ex) { Log("saving settings failed: " + ex); }
-    }
-
-    void ToggleFollowPet()
-    {
-        settings.FollowPet = !settings.FollowPet;
-        try { settings.Save(SettingsFile); } catch (Exception ex) { Log("saving settings failed: " + ex); }
-        FollowPetTick();
-    }
-
-    void TogglePawBadge()
-    {
-        settings.PawBadge = !settings.PawBadge;
-        try { settings.Save(SettingsFile); } catch (Exception ex) { Log("saving settings failed: " + ex); }
-        Render();
-    }
-
-    // ---------- following the Clack-Clack desktop pet ----------
-
-    // The pet lives in a 564x480 (logical px) Tauri window of class ClackClackSurface; the cat is drawn in
-    // the lower-left of it (its left edge ~26% into the window, its feet ~91% down). Park the ball just to
-    // the left of the cat, bottoms aligned, and move along when the pet walks or is dragged.
-    const string PetWindowClass = "ClackClackSurface";
-    bool followingPet;
-
-    void FollowPetTick()
-    {
-        if (!settings.FollowPet) { followingPet = false; return; }
-        IntPtr h = FindWindowW(PetWindowClass, null);
-        RECT r;
-        if (h == IntPtr.Zero || !IsWindowVisible(h) || !GetWindowRect(h, out r) || r.R <= r.L)
-        { followingPet = false; return; }
-        followingPet = true;
-        if (dock != 0) { dock = 0; Untuck(); }
-        float w = r.R - r.L, hgt = r.B - r.T;
-        int panelRight = r.L + (int)(w * 0.257f) - (int)S(6f);
-        int bottom = r.T + (int)(hgt * 0.91f) + (int)S(4f);
-        MoveTo(panelRight - (int)S(Margin_ + PanelW), bottom - Height + (int)S(Margin_));
     }
 
     static bool IsElevated()
@@ -1155,70 +1108,36 @@ class MemBall : Form
         cen.Alignment = StringAlignment.Center;
         cen.LineAlignment = StringAlignment.Center;
         cen.FormatFlags |= StringFormatFlags.NoWrap;
-        float fitW = disc.Width - S(6f); // widest text that stays inside the ring
-        if (settings.PawBadge)
+        using (SolidBrush white = new SolidBrush(Color.FromArgb(234, 234, 236)))
         {
-            // Cat paw print instead of digits in the ring; state texts move to the line between ring and speeds.
-            float k = 1f;
-            if (rAge >= 0 && rAge < 320)
-            {
-                float t = (float)(rAge / 320) - 1;
-                k = 1 + 2.2f * t * t * t + 1.2f * t * t; // ease-out-back 0 -> 1
-            }
-            DrawPaw(g, cx, ry, shownLoad, k);
-
-            RectangleF foot = new RectangleF(disc.X - S(4f), ry + S(20.5f), disc.Width + S(8f), S(10f));
-            if (cleaning)
-            {
-                using (SolidBrush cb = new SolidBrush(Color.FromArgb(220, Theme.Accent)))
-                    DrawFit(g, Lang.T("ball.cleaning"), S(7f), FontStyle.Regular, cb, foot, cen, fitW);
-            }
-            else if (rAge >= 0 && rAge < ResultMs && (cleanResult != 0 || freedText != null))
+            float fitW = disc.Width - S(6f); // widest text that stays inside the ring
+            if (!cleaning && rAge >= 0 && rAge < ResultMs && (cleanResult != 0 || freedText != null))
             {
                 int a = (int)(255 * Math.Min(1.0, rAge / 200));
-                string label = Lang.T(cleanResult == 1 ? "ball.optimal1" : cleanResult == 2 ? "ball.failed1" : "ball.freed");
-                string value = cleanResult == 1 ? Lang.T("ball.optimal2") : cleanResult == 2 ? Lang.T("ball.failed2") : freedText;
+                using (SolidBrush lb2 = new SolidBrush(Color.FromArgb(a * 200 / 255, 200, 205, 215)))
                 using (SolidBrush gb2 = new SolidBrush(Color.FromArgb(a, Theme.Accent)))
-                    DrawFit(g, label + " " + value, S(7.2f), FontStyle.Regular, gb2, foot, cen, disc.Width + S(8f));
-            }
-            else if (idle > 0)
-            {
-                using (SolidBrush hb3 = new SolidBrush(Color.FromArgb((int)(210 * idle), Theme.Hint)))
-                    DrawFit(g, Lang.T("ball.hint"), S(6.5f), FontStyle.Regular, hb3, foot, cen, fitW);
-            }
-        }
-        else
-        {
-            using (SolidBrush white = new SolidBrush(Color.FromArgb(234, 234, 236)))
-            {
-                if (!cleaning && rAge >= 0 && rAge < ResultMs && (cleanResult != 0 || freedText != null))
                 {
-                    int a = (int)(255 * Math.Min(1.0, rAge / 200));
-                    using (SolidBrush lb2 = new SolidBrush(Color.FromArgb(a * 200 / 255, 200, 205, 215)))
-                    using (SolidBrush gb2 = new SolidBrush(Color.FromArgb(a, Theme.Accent)))
-                    {
-                        string label = Lang.T(cleanResult == 1 ? "ball.optimal1" : cleanResult == 2 ? "ball.failed1" : "ball.freed");
-                        string value = cleanResult == 1 ? Lang.T("ball.optimal2") : cleanResult == 2 ? Lang.T("ball.failed2") : freedText;
-                        DrawFit(g, label, S(7.5f), FontStyle.Regular, lb2, new RectangleF(disc.X - S(4f), ry - S(10.5f), disc.Width + S(8f), S(10f)), cen, fitW);
-                        // 17 px tall (centred where the old 14 px box was): a bold CJK line is taller than 14 px, and with
-                        // LineLimit GDI+ dropped the whole line, so "最佳" / "失败" never showed.
-                        DrawFit(g, value, S(11.5f), FontStyle.Bold, gb2, new RectangleF(disc.X - S(6f), ry, disc.Width + S(12f), S(17f)), cen, fitW);
-                    }
+                    string label = Lang.T(cleanResult == 1 ? "ball.optimal1" : cleanResult == 2 ? "ball.failed1" : "ball.freed");
+                    string value = cleanResult == 1 ? Lang.T("ball.optimal2") : cleanResult == 2 ? Lang.T("ball.failed2") : freedText;
+                    DrawFit(g, label, S(7.5f), FontStyle.Regular, lb2, new RectangleF(disc.X - S(4f), ry - S(10.5f), disc.Width + S(8f), S(10f)), cen, fitW);
+                    // 17 px tall (centred where the old 14 px box was): a bold CJK line is taller than 14 px, and with
+                    // LineLimit GDI+ dropped the whole line, so "最佳" / "失败" never showed.
+                    DrawFit(g, value, S(11.5f), FontStyle.Bold, gb2, new RectangleF(disc.X - S(6f), ry, disc.Width + S(12f), S(17f)), cen, fitW);
                 }
-                else
+            }
+            else
+            {
+                using (Font big = new Font("Microsoft YaHei UI", S(17f), FontStyle.Bold, GraphicsUnit.Pixel))
+                    g.DrawString(((int)Math.Round(shownLoad)).ToString(), big, white, new RectangleF(disc.X - S(4f), ry - S(11f) - (cleaning ? S(3f) : S(4.5f) * idle), disc.Width + S(8f), S(22f)), cen);
+                if (idle > 0)
                 {
-                    using (Font big = new Font("Microsoft YaHei UI", S(17f), FontStyle.Bold, GraphicsUnit.Pixel))
-                        g.DrawString(((int)Math.Round(shownLoad)).ToString(), big, white, new RectangleF(disc.X - S(4f), ry - S(11f) - (cleaning ? S(3f) : S(4.5f) * idle), disc.Width + S(8f), S(22f)), cen);
-                    if (idle > 0)
-                    {
-                        using (SolidBrush hb3 = new SolidBrush(Color.FromArgb((int)(210 * idle), Theme.Hint)))
-                            DrawFit(g, Lang.T("ball.hint"), S(6f), FontStyle.Regular, hb3, new RectangleF(disc.X - S(4f), ry + S(2f), disc.Width + S(8f), S(11f)), cen, fitW);
-                    }
-                    if (cleaning)
-                    {
-                        using (SolidBrush cb = new SolidBrush(Color.FromArgb(220, Theme.Accent)))
-                            DrawFit(g, Lang.T("ball.cleaning"), S(7f), FontStyle.Regular, cb, new RectangleF(disc.X - S(4f), ry + S(6f), disc.Width + S(8f), S(9f)), cen, fitW);
-                    }
+                    using (SolidBrush hb3 = new SolidBrush(Color.FromArgb((int)(210 * idle), Theme.Hint)))
+                        DrawFit(g, Lang.T("ball.hint"), S(6f), FontStyle.Regular, hb3, new RectangleF(disc.X - S(4f), ry + S(2f), disc.Width + S(8f), S(11f)), cen, fitW);
+                }
+                if (cleaning)
+                {
+                    using (SolidBrush cb = new SolidBrush(Color.FromArgb(220, Theme.Accent)))
+                        DrawFit(g, Lang.T("ball.cleaning"), S(7f), FontStyle.Regular, cb, new RectangleF(disc.X - S(4f), ry + S(6f), disc.Width + S(8f), S(9f)), cen, fitW);
                 }
             }
         }
@@ -1285,63 +1204,6 @@ class MemBall : Form
         }
     }
 
-    // Cat paw print for the memory ring (settings.PawBadge): four toe beans above a main pad,
-    // the load percentage drawn on the main pad. k scales the paw (bounce after a clean).
-    void DrawPaw(Graphics g, float cx, float cy, float v, float k)
-    {
-        GraphicsState st0 = g.Save();
-        if (k != 1f)
-        {
-            g.TranslateTransform(cx, cy);
-            g.ScaleTransform(k, k);
-            g.TranslateTransform(-cx, -cy);
-        }
-        using (LinearGradientBrush pad = new LinearGradientBrush(
-            new RectangleF(cx - S(13f), cy - S(11f), S(26f), S(25f)), Theme.PawTop, Theme.PawBottom, 90f))
-        {
-            // main pad: a soft triangle with a dipped top edge
-            using (GraphicsPath mp = new GraphicsPath())
-            {
-                mp.AddClosedCurve(new PointF[] {
-                    new PointF(cx - S(8.8f), cy + S(2.6f)),
-                    new PointF(cx - S(5.0f), cy - S(2.6f)),
-                    new PointF(cx, cy - S(0.4f)),
-                    new PointF(cx + S(5.0f), cy - S(2.6f)),
-                    new PointF(cx + S(8.8f), cy + S(2.6f)),
-                    new PointF(cx + S(4.6f), cy + S(8.2f)),
-                    new PointF(cx, cy + S(9.4f)),
-                    new PointF(cx - S(4.6f), cy + S(8.2f)) }, 0.45f);
-                g.FillPath(pad, mp);
-            }
-            // four toe beans
-            DrawToe(g, pad, cx - S(4.8f), cy - S(6.3f), S(2.75f), S(3.7f), -10f);
-            DrawToe(g, pad, cx + S(4.8f), cy - S(6.3f), S(2.75f), S(3.7f), 10f);
-            DrawToe(g, pad, cx - S(11.3f), cy - S(0.6f), S(2.5f), S(3.4f), -32f);
-            DrawToe(g, pad, cx + S(11.3f), cy - S(0.6f), S(2.5f), S(3.4f), 32f);
-        }
-        g.Restore(st0);
-
-        // percentage on the main pad
-        using (StringFormat cen2 = new StringFormat(StringFormat.GenericTypographic))
-        {
-            cen2.Alignment = StringAlignment.Center;
-            cen2.LineAlignment = StringAlignment.Center;
-            cen2.FormatFlags |= StringFormatFlags.NoWrap;
-            using (SolidBrush white = new SolidBrush(Color.White))
-                DrawFit(g, ((int)Math.Round(v)).ToString(), S(10.5f), FontStyle.Bold, white,
-                    new RectangleF(cx - S(12f), cy - S(2.0f), S(24f), S(15f)), cen2, S(14.5f));
-        }
-    }
-
-    static void DrawToe(Graphics g, Brush b, float x, float y, float rx, float ry, float deg)
-    {
-        GraphicsState st = g.Save();
-        g.TranslateTransform(x, y);
-        g.RotateTransform(deg);
-        g.FillEllipse(b, -rx, -ry, rx * 2, ry * 2);
-        g.Restore(st);
-    }
-
     // One speed row: small arrow at left, value, unit underneath.
     void DrawSpeed(Graphics g, RectangleF p, float y, bool up, double bps)
     {
@@ -1406,7 +1268,7 @@ class MemBall : Form
     {
         bool hb = OnBadge(e.Location);
         if (hb != hoverBadge) { hoverBadge = hb; Cursor = hb ? Cursors.Hand : Cursors.Default; Render(); }
-        if (!followingPet && e.Button == MouseButtons.Left && !dragging &&
+        if (e.Button == MouseButtons.Left && !dragging &&
             (Math.Abs(e.X - downAt.X) > S(4.0) || Math.Abs(e.Y - downAt.Y) > S(4.0)))
         {
             dragging = true;
@@ -1753,8 +1615,6 @@ class MemBall : Form
         cleanItem.Text = Lang.T("menu.clean");
         regionsItem.Text = Lang.T("menu.regions");
         for (int i = 0; i < regionItems.Length; i++) regionItems[i].Text = Lang.T(CleanRegions.All[i].Key);
-        followItem.Text = Lang.T("set.followPet");
-        pawItem.Text = Lang.T("set.pawBadge");
         hideItem.Text = Lang.T(userHidden ? "menu.show" : "menu.hide");
         settingsItem.Text = Lang.T("menu.settings");
         adminItem.Text = Lang.T("menu.restartAdmin");
@@ -1902,7 +1762,6 @@ class MemBall : Form
         if (!settings.Tuck) Untuck();
         UpdateVisibility();
         UpdateTray();
-        FollowPetTick(); // apply a changed "follow the pet" setting right away
         Render();
         return saved;
     }
@@ -1999,7 +1858,6 @@ class MemBall : Form
 
     void SavePos()
     {
-        if (followingPet) return; // following the pet: the position is not ours to remember
         try
         {
             // Write a temp file and swap it in, so a power cut mid-write cannot leave a truncated pos.txt.
