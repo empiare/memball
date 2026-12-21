@@ -117,7 +117,7 @@ class MemBall : Form
     bool balloonIsUpdate;        // the last tray balloon announced an update
 
     // Logical layout (96 dpi units)
-    const float Margin_ = 5, PanelW = 41.7f, PanelH = 160.2f, Radius = 20.85f, RadiusTop = 7.5f;
+    const float Margin_ = 5, PanelW = 41.7f, PanelH = 130.7f, Radius = 20.85f, RadiusTop = 7.5f;
 
     float s;   // pixels per layout unit: display scaling times the ball size setting
     float dpi; // display scaling (1 = 96 dpi)
@@ -913,7 +913,7 @@ class MemBall : Form
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float sw = S(3.5f), sh = S(44f);
-            RectangleF sr = new RectangleF(side > 0 ? edgeX - S(1f) - sw : edgeX + S(1f), p.Y + S(59.2f) - sh / 2, sw, sh);
+            RectangleF sr = new RectangleF(side > 0 ? edgeX - S(1f) - sw : edgeX + S(1f), p.Y + S(29.7f) - sh / 2, sw, sh);
             // A dark track filled from the bottom up to the memory load, like the ring.
             float v = Math.Max(0, Math.Min(100, shownLoad));
             Color c1, c2;
@@ -947,8 +947,6 @@ class MemBall : Form
 
     // Panel geometry (logical px, panel-relative).
     RectangleF Panel() { return new RectangleF(S(Margin_), S(Margin_), S(PanelW), S(PanelH)); }
-    PointF BadgeCenter() { RectangleF p = Panel(); return new PointF(p.X + p.Width / 2, p.Y + S(21f)); }
-    float BadgeR() { return S(10.2f); }
 
     void Draw(Graphics g)
     {
@@ -982,94 +980,9 @@ class MemBall : Form
         double hAge = (DateTime.Now - hoverStart).TotalMilliseconds;
         bool resultShowing = rAge >= 0 && rAge < ResultMs;
         float idle = (hover && !cleaning && !resultShowing && !pressed) ? (float)Math.Min(1.0, hAge / 250) : 0f;
-        float breath = (float)Math.Sin(hAge / 1600.0 * 2 * Math.PI);
-
-        // check badge
-        PointF bc = BadgeCenter();
-        float br = BadgeR() * (pressed ? 0.9f : hoverBadge ? 1.07f : 1f) * (1 + 0.04f * breath * idle);
-        RectangleF brc = new RectangleF(bc.X - br, bc.Y - br, br * 2, br * 2);
-
-        if (idle > 0)
-        {
-            // breathing halo
-            float hr = br + S(4f) + S(1.5f) * breath;
-            using (GraphicsPath hp = new GraphicsPath())
-            {
-                hp.AddEllipse(bc.X - hr, bc.Y - hr, hr * 2, hr * 2);
-                using (PathGradientBrush hb2 = new PathGradientBrush(hp))
-                {
-                    hb2.CenterColor = Color.FromArgb((int)((110 + 50 * breath) * idle), Theme.Accent);
-                    hb2.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Accent) };
-                    g.FillPath(hb2, hp);
-                }
-            }
-        }
-
-        if (rAge >= 0 && rAge < PulseMs)
-        {
-            float t = (float)(rAge / PulseMs);
-            float pr = br + S(13f) * t;
-            using (Pen pp2 = new Pen(Color.FromArgb((int)(220 * (1 - t)), Theme.Accent), S(2.2f) * (1 - t) + S(0.4f)))
-                g.DrawEllipse(pp2, bc.X - pr, bc.Y - pr, pr * 2, pr * 2);
-        }
-        using (GraphicsPath bp = new GraphicsPath())
-        {
-            bp.AddEllipse(brc);
-            using (PathGradientBrush bb = new PathGradientBrush(bp))
-            {
-                bb.CenterPoint = new PointF(bc.X, bc.Y + br * 0.12f);
-                bb.CenterColor = Theme.BadgeCenter;
-                bb.SurroundColors = new Color[] { Theme.BadgeEdge };
-                bb.FocusScales = new PointF(0.55f, 0.5f);
-                g.FillPath(bb, bp);
-            }
-        }
-        // cool sheen on the left side of the glass badge
-        using (LinearGradientBrush sheen = new LinearGradientBrush(brc, Color.FromArgb(130, Theme.Sheen), Color.FromArgb(0, Theme.Sheen), 0f))
-            g.FillEllipse(sheen, brc);
-        using (GraphicsPath hl = new GraphicsPath())
-        {
-            hl.AddEllipse(brc.X + br * 0.25f, brc.Y + br * 0.12f, br * 1.1f, br * 0.75f);
-            using (PathGradientBrush hb = new PathGradientBrush(hl))
-            {
-                hb.CenterColor = Color.FromArgb(150, Theme.Highlight);
-                hb.SurroundColors = new Color[] { Color.FromArgb(0, 255, 255, 255) };
-                g.FillPath(hb, hl);
-            }
-        }
-        if (idle > 0)
-        {
-            float rot = (float)(hAge / 2000.0 * 360 % 360);
-            RectangleF gl = brc; gl.Inflate(S(1.8f), S(1.8f));
-            for (int i = 0; i < 8; i++)
-                using (Pen gp = new Pen(Color.FromArgb((int)(220 * idle * (8 - i) / 8), Theme.BadgeGlint), S(1.4f)))
-                    g.DrawArc(gp, gl, rot - i * 7, 7.5f);
-        }
-        
-
-        if (cleaning)
-        {
-            float sr2 = br * 0.52f;
-            float start = (float)((DateTime.Now - cleanStart).TotalMilliseconds * 0.55 % 360);
-            using (Pen sp2 = new Pen(Color.White, S(1.8f)))
-            {
-                sp2.StartCap = LineCap.Round; sp2.EndCap = LineCap.Round;
-                g.DrawArc(sp2, bc.X - sr2, bc.Y - sr2, sr2 * 2, sr2 * 2, start, 260);
-            }
-        }
-        else
-        {
-            float k = 1f;
-            if (rAge >= 0 && rAge < 320)
-            {
-                float t = (float)(rAge / 320) - 1;
-                k = 1 + 2.2f * t * t * t + 1.2f * t * t; // ease-out-back 0 -> 1
-            }
-            DrawGlyph(g, bc, br * k);
-        }
 
         // memory ring: dark disc, thin track, arc growing symmetrically from the bottom
-        float ry = p.Y + S(59.2f), r = S(18.9f), th = S(1.7f);
+        float ry = p.Y + S(29.7f), r = S(18.9f), th = S(1.7f);
         RectangleF disc = new RectangleF(cx - r, ry - r, r * 2, r * 2);
         using (LinearGradientBrush db = new LinearGradientBrush(disc, Color.FromArgb(48, 54, 66), Color.FromArgb(34, 39, 50), 90f))
             g.FillEllipse(db, disc);
@@ -1144,8 +1057,8 @@ class MemBall : Form
 
         cen.Dispose();
 
-        DrawSpeed(g, p, p.Y + S(94.5f), true, upBps);
-        DrawSpeed(g, p, p.Y + S(125.5f), false, downBps);
+        DrawSpeed(g, p, p.Y + S(65f), true, upBps);
+        DrawSpeed(g, p, p.Y + S(96f), false, downBps);
     }
 
     // Draws text at the given pixel size, shrinking it in small steps until it is no wider than maxW
@@ -1159,48 +1072,6 @@ class MemBall : Form
                 if (i >= 6 || g.MeasureString(text, ft, PointF.Empty, f).Width <= maxW) { g.DrawString(text, ft, b, r, f); return; }
             }
             size *= 0.92f;
-        }
-    }
-
-    // The white mark on the badge, scaled by cr (the badge radius, animated after a clean).
-    void DrawGlyph(Graphics g, PointF bc, float cr)
-    {
-        using (Pen pen = new Pen(Color.White, S(1.7f)))
-        using (SolidBrush fill = new SolidBrush(Color.White))
-        {
-            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
-            switch (Theme.Glyph)
-            {
-                case 1: // ring, open at the top, like the memory ring and the logo
-                {
-                    float rr = cr * 0.44f;
-                    g.DrawArc(pen, bc.X - rr, bc.Y - rr, rr * 2, rr * 2, -50, 280);
-                    break;
-                }
-                case 2: // lightning bolt
-                    g.FillPolygon(fill, new PointF[] {
-                        new PointF(bc.X + cr * 0.10f, bc.Y - cr * 0.52f),
-                        new PointF(bc.X - cr * 0.30f, bc.Y + cr * 0.06f),
-                        new PointF(bc.X - cr * 0.02f, bc.Y + cr * 0.06f),
-                        new PointF(bc.X - cr * 0.12f, bc.Y + cr * 0.52f),
-                        new PointF(bc.X + cr * 0.30f, bc.Y - cr * 0.08f),
-                        new PointF(bc.X + cr * 0.02f, bc.Y - cr * 0.08f) });
-                    break;
-                case 3: // four-point sparkle
-                {
-                    float a = cr * 0.50f, w = cr * 0.13f;
-                    g.FillPolygon(fill, new PointF[] {
-                        new PointF(bc.X, bc.Y - a), new PointF(bc.X + w, bc.Y - w), new PointF(bc.X + a, bc.Y), new PointF(bc.X + w, bc.Y + w),
-                        new PointF(bc.X, bc.Y + a), new PointF(bc.X - w, bc.Y + w), new PointF(bc.X - a, bc.Y), new PointF(bc.X - w, bc.Y - w) });
-                    break;
-                }
-                default: // check mark
-                    g.DrawLines(pen, new PointF[] {
-                        new PointF(bc.X - cr * 0.40f, bc.Y - cr * 0.06f),
-                        new PointF(bc.X - cr * 0.10f, bc.Y + cr * 0.22f),
-                        new PointF(bc.X + cr * 0.42f, bc.Y - cr * 0.36f) });
-                    break;
-            }
         }
     }
 
@@ -1244,8 +1115,10 @@ class MemBall : Form
 
     bool OnBadge(Point pt)
     {
-        PointF bc = BadgeCenter();
-        float dx = pt.X - bc.X, dy = pt.Y - bc.Y, rr = BadgeR() + S(3f);
+        // the memory ring (top centre) is the click target: show the hand cursor over it
+        RectangleF p = Panel();
+        float bx = p.X + p.Width / 2, by = p.Y + S(29.7f);
+        float dx = pt.X - bx, dy = pt.Y - by, rr = S(18.9f) + S(3f);
         return dx * dx + dy * dy <= rr * rr;
     }
 
