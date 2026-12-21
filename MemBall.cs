@@ -117,7 +117,7 @@ class MemBall : Form
     bool balloonIsUpdate;        // the last tray balloon announced an update
 
     // Logical layout (96 dpi units)
-    const float Margin_ = 5, PanelW = 41.7f, PanelH = 130.7f, Radius = 20.85f, RadiusTop = 7.5f;
+    const float Margin_ = 5, PanelW = 41.7f, PanelH = 122f, Radius = 20.85f, RadiusTop = 20.85f;
 
     float s;   // pixels per layout unit: display scaling times the ball size setting
     float dpi; // display scaling (1 = 96 dpi)
@@ -913,7 +913,7 @@ class MemBall : Form
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float sw = S(3.5f), sh = S(44f);
-            RectangleF sr = new RectangleF(side > 0 ? edgeX - S(1f) - sw : edgeX + S(1f), p.Y + S(29.7f) - sh / 2, sw, sh);
+            RectangleF sr = new RectangleF(side > 0 ? edgeX - S(1f) - sw : edgeX + S(1f), p.Y + S(20.85f) - sh / 2, sw, sh);
             // A dark track filled from the bottom up to the memory load, like the ring.
             float v = Math.Max(0, Math.Min(100, shownLoad));
             Color c1, c2;
@@ -982,7 +982,7 @@ class MemBall : Form
         float idle = (hover && !cleaning && !resultShowing && !pressed) ? (float)Math.Min(1.0, hAge / 250) : 0f;
 
         // memory ring: dark disc, thin track, arc growing symmetrically from the bottom
-        float ry = p.Y + S(29.7f), r = S(18.9f), th = S(1.7f);
+        float ry = p.Y + S(20.85f), r = S(18.9f), th = S(1.7f);
         RectangleF disc = new RectangleF(cx - r, ry - r, r * 2, r * 2);
         using (LinearGradientBrush db = new LinearGradientBrush(disc, Color.FromArgb(48, 54, 66), Color.FromArgb(34, 39, 50), 90f))
             g.FillEllipse(db, disc);
@@ -1057,8 +1057,8 @@ class MemBall : Form
 
         cen.Dispose();
 
-        DrawSpeed(g, p, p.Y + S(65f), true, upBps);
-        DrawSpeed(g, p, p.Y + S(96f), false, downBps);
+        DrawSpeed(g, p, p.Y + S(56.2f), true, upBps);
+        DrawSpeed(g, p, p.Y + S(87.2f), false, downBps);
     }
 
     // Draws text at the given pixel size, shrinking it in small steps until it is no wider than maxW
@@ -1117,7 +1117,7 @@ class MemBall : Form
     {
         // the memory ring (top centre) is the click target: show the hand cursor over it
         RectangleF p = Panel();
-        float bx = p.X + p.Width / 2, by = p.Y + S(29.7f);
+        float bx = p.X + p.Width / 2, by = p.Y + S(20.85f);
         float dx = pt.X - bx, dy = pt.Y - by, rr = S(18.9f) + S(3f);
         return dx * dx + dy * dy <= rr * rr;
     }
