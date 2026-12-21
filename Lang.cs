@@ -45,6 +45,21 @@ static class Lang
         { "menu.show",       new[] { "显示悬浮球",                   "Show MemBall",                            "Afficher MemBall" } },
         { "menu.settings",   new[] { "设置…",                        "Settings…",                               "Paramètres…" } },
         { "menu.exit",       new[] { "退出",                         "Exit",                                    "Quitter" } },
+        { "menu.regions",    new[] { "清理区域",                     "Areas to clean",                          "Zones à nettoyer" } },
+        { "menu.restartAdmin", new[] { "以管理员身份重启（清理全部区域）", "Restart as administrator (clean everything)", "Redémarrer en administrateur (tout nettoyer)" } },
+
+        // memory areas a clean touches (CleanRegions.cs)
+        { "region.title",    new[] { "清理区域",                     "Areas to clean",                          "Zones à nettoyer" } },
+        { "region.workingSet", new[] { "工作集（各程序占用的内存）", "Working set (memory held by programs)", "Working set (mémoire des programmes)" } },
+        { "region.systemFileCache", new[] { "系统文件缓存",          "System file cache",                       "Cache de fichiers système" } },
+        { "region.modifiedList", new[] { "已修改页列表",             "Modified page list",                      "Liste des pages modifiées" } },
+        { "region.standbyList", new[] { "待机列表（全部清除）",       "Standby list (purge all)",                "Liste de veille (vider tout)" } },
+        { "region.standbyLow", new[] { "待机列表（低优先级）",       "Standby list (low priority)",             "Liste de veille (basse priorité)" } },
+        { "region.volumeCache", new[] { "刷新卷缓存",                "Flush volume cache",                      "Vider le cache des volumes" } },
+        { "region.registryCache", new[] { "注册表缓存 (Win8.1+)",    "Registry cache (Win8.1+)",                "Cache de registre (Win8.1+)" } },
+        { "region.combineLists", new[] { "合并内存列表 (Win10+)",    "Combine memory lists (Win10+)",           "Fusionner les listes mémoire (Win10+)" } },
+        { "clean.needAdmin", new[] { "没有可清理的区域：请以管理员身份运行（右键 → 以管理员身份重启）", "Nothing could be cleaned: run as administrator (right-click → Restart as administrator)", "Rien n'a pu être nettoyé : lancez en administrateur (clic droit → Redémarrer en administrateur)" } },
+        { "upd.disabled",    new[] { "这是修改版（MemBall 外观 + Mem Reduct 清理区域），已停用上游更新检查。", "This is a modified build (MemBall look + Mem Reduct clean areas); upstream update checks are disabled.", "Ceci est une version modifiée (apparence MemBall + zones de nettoyage Mem Reduct) ; la recherche de mises à jour est désactivée." } },
 
         // ending a program from the menu
         { "proc.protected",  new[] { "系统进程，不能结束",           "System process, cannot be ended",         "Processus système, ne peut pas être arrêté" } },

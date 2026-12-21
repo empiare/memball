@@ -15,8 +15,18 @@ class Settings
     public int BallSize = 100;         // percent of the normal size, 100..200 in steps of 25
     public bool AutoClean;             // clean memory on a schedule
     public int AutoCleanMinutes = 30;  // 5..720
+    // Memory areas a clean touches (same set as Mem Reduct; defaults follow its default mask:
+    // full standby purge and modified page list stay off, they can slow the system right after a clean).
+    public bool CleanWorkingSet = true;
+    public bool CleanSystemFileCache = true;
+    public bool CleanModifiedList = false;
+    public bool CleanStandbyList = false;
+    public bool CleanStandbyPriority0 = true;
+    public bool CleanVolumeCache = true;
+    public bool CleanRegistryCache = true;
+    public bool CleanCombineLists = true;
     public bool Welcomed;              // the first-run hint has been shown
-    public bool AutoUpdate = true;
+    public bool AutoUpdate = false;    // this modified build must not be replaced by upstream updates
     public string SkipVersion = "";    // "Skip this version" in the update window
     public DateTime LastUpdateCheck = DateTime.MinValue; // UTC
 
@@ -43,6 +53,14 @@ class Settings
                 else if (k == "ballSize" && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) s.BallSize = (int)d;
                 else if (k == "autoClean") s.AutoClean = v == "1";
                 else if (k == "autoCleanMinutes" && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) s.AutoCleanMinutes = (int)d;
+                else if (k == "cleanWorkingSet") s.CleanWorkingSet = v != "0";
+                else if (k == "cleanSystemFileCache") s.CleanSystemFileCache = v != "0";
+                else if (k == "cleanModifiedList") s.CleanModifiedList = v != "0";
+                else if (k == "cleanStandbyList") s.CleanStandbyList = v != "0";
+                else if (k == "cleanStandbyPriority0") s.CleanStandbyPriority0 = v != "0";
+                else if (k == "cleanVolumeCache") s.CleanVolumeCache = v != "0";
+                else if (k == "cleanRegistryCache") s.CleanRegistryCache = v != "0";
+                else if (k == "cleanCombineLists") s.CleanCombineLists = v != "0";
                 else if (k == "welcomed") s.Welcomed = v == "1";
                 else if (k == "autoUpdate") s.AutoUpdate = v != "0";
                 else if (k == "skipVersion") s.SkipVersion = v;
@@ -77,6 +95,14 @@ class Settings
             "ballSize=" + BallSize + "\r\n" +
             "autoClean=" + (AutoClean ? "1" : "0") + "\r\n" +
             "autoCleanMinutes=" + AutoCleanMinutes + "\r\n" +
+            "cleanWorkingSet=" + (CleanWorkingSet ? "1" : "0") + "\r\n" +
+            "cleanSystemFileCache=" + (CleanSystemFileCache ? "1" : "0") + "\r\n" +
+            "cleanModifiedList=" + (CleanModifiedList ? "1" : "0") + "\r\n" +
+            "cleanStandbyList=" + (CleanStandbyList ? "1" : "0") + "\r\n" +
+            "cleanStandbyPriority0=" + (CleanStandbyPriority0 ? "1" : "0") + "\r\n" +
+            "cleanVolumeCache=" + (CleanVolumeCache ? "1" : "0") + "\r\n" +
+            "cleanRegistryCache=" + (CleanRegistryCache ? "1" : "0") + "\r\n" +
+            "cleanCombineLists=" + (CleanCombineLists ? "1" : "0") + "\r\n" +
             "welcomed=" + (Welcomed ? "1" : "0") + "\r\n" +
             "autoUpdate=" + (AutoUpdate ? "1" : "0") + "\r\n" +
             "skipVersion=" + SkipVersion + "\r\n" +
@@ -104,6 +130,7 @@ class SettingsForm : Form
     readonly TrackBar opBar = new TrackBar();
     readonly Label opValue = new Label();
     readonly Button apply = new Button();
+    readonly CheckBox[] regionBoxes = new CheckBox[CleanRegions.All.Length];
     readonly float f; // DPI scale for the few fixed widths; everything else sizes itself from the font
 
     int P(int v) { return (int)Math.Round(v * f); }
@@ -172,6 +199,19 @@ class SettingsForm : Form
         Row(t, everyCaption, Flow(cleanEvery, minutesCaption));
         cleanBox.CheckedChanged += delegate { cleanEvery.Enabled = everyCaption.Enabled = minutesCaption.Enabled = cleanBox.Checked; };
         cleanEvery.Enabled = everyCaption.Enabled = minutesCaption.Enabled = cur.AutoClean;
+
+        // Which memory areas a clean touches (the Mem Reduct set).
+        Label regionTitle = Caption(Lang.T("region.title"));
+        regionTitle.Font = new Font(regionTitle.Font, FontStyle.Bold);
+        regionTitle.Margin = new Padding(0, P(12), P(14), P(4));
+        Row(t, regionTitle, null);
+        for (int i = 0; i < regionBoxes.Length; i++)
+        {
+            CheckBox cb = new CheckBox();
+            Check(cb, Lang.T(CleanRegions.All[i].Key), CleanRegions.All[i].Get(cur));
+            regionBoxes[i] = cb;
+            Row(t, cb, null);
+        }
 
         opBar.Minimum = 40;
         opBar.Maximum = 100;
@@ -255,6 +295,7 @@ class SettingsForm : Form
         updBox.CheckedChanged += dirty;
         cleanBox.CheckedChanged += dirty;
         cleanEvery.ValueChanged += dirty;
+        for (int i = 0; i < regionBoxes.Length; i++) regionBoxes[i].CheckedChanged += dirty;
     }
 
     // Returns true when the language changed.
@@ -270,6 +311,7 @@ class SettingsForm : Form
         s.AutoUpdate = updBox.Checked;
         s.AutoClean = cleanBox.Checked;
         s.AutoCleanMinutes = (int)cleanEvery.Value;
+        for (int i = 0; i < regionBoxes.Length; i++) CleanRegions.All[i].Set(s, regionBoxes[i].Checked);
         bool langChanged = s.Language != current.Language;
         if (!ball.ApplySettings(s, autoBox.Checked))
             MessageBox.Show(this, Lang.T("set.saveFailed"), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);

@@ -48,6 +48,33 @@ class MemBall : Form
     [DllImport("ntdll.dll")] static extern int NtSetSystemInformation(int cls, ref int info, int len);
     [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int priv, bool enable, bool thread, out bool was);
     [DllImport("psapi.dll")] static extern bool EmptyWorkingSet(IntPtr h);
+
+    // --- the full Mem Reduct memory-area set (see DoClean) ---
+    [StructLayout(LayoutKind.Sequential)]
+    struct SYSTEM_FILECACHE_INFORMATION
+    {
+        public UIntPtr CurrentSize, PeakSize;
+        public uint PageFaultCount;
+        public UIntPtr MinimumWorkingSet, MaximumWorkingSet;
+        public UIntPtr CurrentSizeIncludingTransitionInPages, PeakSizeIncludingTransitionInPages;
+        public uint TransitionRePurposeCount, Flags;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MEMORY_COMBINE_INFORMATION_EX
+    {
+        public IntPtr Handle;
+        public UIntPtr PagesCombined;
+        public uint Flags;
+    }
+    [DllImport("ntdll.dll", EntryPoint = "NtSetSystemInformation")]
+    static extern int NtSetSystemInformationPtr(int cls, IntPtr info, int len);
+    [DllImport("ntdll.dll", EntryPoint = "NtSetSystemInformation")]
+    static extern int NtSetSystemInformationFileCache(int cls, ref SYSTEM_FILECACHE_INFORMATION info, int len);
+    [DllImport("ntdll.dll", EntryPoint = "NtSetSystemInformation")]
+    static extern int NtSetSystemInformationCombine(int cls, ref MEMORY_COMBINE_INFORMATION_EX info, int len);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll")] static extern bool FlushFileBuffers(IntPtr h);
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
@@ -138,7 +165,8 @@ class MemBall : Form
     bool dragging, hover, hoverBadge, pressed;
     DateTime hoverStart;
     Timer sampleTimer, animTimer, dockTimer;
-    ToolStripMenuItem cleanItem, hideItem, settingsItem, exitItem, trayExitItem;
+    ToolStripMenuItem cleanItem, regionsItem, hideItem, settingsItem, exitItem, trayExitItem, adminItem;
+    ToolStripMenuItem[] regionItems;
 
     MemBall()
     {
@@ -158,11 +186,20 @@ class MemBall : Form
 
         ContextMenuStrip menu = new ContextMenuStrip();
         cleanItem = new ToolStripMenuItem("", null, delegate { Clean(); });
+        regionsItem = new ToolStripMenuItem();
+        regionItems = new ToolStripMenuItem[CleanRegions.All.Length];
+        for (int i = 0; i < regionItems.Length; i++)
+        {
+            int idx = i;
+            regionItems[i] = new ToolStripMenuItem("", null, delegate { ToggleRegion(idx); });
+            regionsItem.DropDownItems.Add(regionItems[i]);
+        }
         hideItem = new ToolStripMenuItem("", null, delegate { SetUserHidden(!userHidden); });
         settingsItem = new ToolStripMenuItem("", null, delegate { OpenSettings(); });
+        adminItem = new ToolStripMenuItem("", null, delegate { RestartAsAdmin(); });
         exitItem = new ToolStripMenuItem("", null, delegate { Exit(); });
-        menu.Items.AddRange(new ToolStripItem[] { cleanItem, hideItem, settingsItem, new ToolStripSeparator(), exitItem });
-        menu.Opening += delegate { ApplyLanguage(); FillStats(menu); };
+        menu.Items.AddRange(new ToolStripItem[] { cleanItem, regionsItem, hideItem, settingsItem, adminItem, new ToolStripSeparator(), exitItem });
+        menu.Opening += delegate { ApplyLanguage(); FillStats(menu); SyncRegionMenu(); };
         ContextMenuStrip = menu;
         ApplyLanguage();
 
@@ -561,6 +598,43 @@ class MemBall : Form
         num = mb.ToString(mb < 100 ? "0.0" : "0"); unit = "M/s";
     }
 
+    // ---------- memory areas (the Mem Reduct set) ----------
+
+    void SyncRegionMenu()
+    {
+        for (int i = 0; i < regionItems.Length; i++)
+            regionItems[i].Checked = CleanRegions.All[i].Get(settings);
+        adminItem.Visible = !IsElevated();
+    }
+
+    void ToggleRegion(int i)
+    {
+        CleanRegion r = CleanRegions.All[i];
+        r.Set(settings, !r.Get(settings));
+        try { settings.Save(SettingsFile); } catch (Exception ex) { Log("saving settings failed: " + ex); }
+    }
+
+    static bool IsElevated()
+    {
+        return new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    }
+
+    // The system-wide areas need an elevated process: relaunch elevated. The new instance is started with
+    // --restart 1 so it waits for this instance's single-instance mutex instead of exiting at once.
+    void RestartAsAdmin()
+    {
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(Application.ExecutablePath, "--restart 1");
+            psi.UseShellExecute = true;
+            psi.Verb = "runas";
+            Process.Start(psi);
+            Exit();
+        }
+        catch (System.ComponentModel.Win32Exception) { /* UAC declined: keep running as before */ }
+    }
+
     void Clean() { Clean(false); }
 
     void Clean(bool scheduled)
@@ -571,12 +645,13 @@ class MemBall : Form
         cleanStart = DateTime.Now;
         resultStart = DateTime.MinValue;
         animTimer.Start();
+        Settings snap = settings.Clone();  // the areas enabled right now (the settings may change meanwhile)
         System.Threading.Thread worker = new System.Threading.Thread(delegate ()
         {
             string outcome;
             try
             {
-                long freed = DoClean();
+                long freed = DoClean(snap);
                 if (freed < 10) { cleanResult = 1; outcome = "nothing to free"; }
                 else { freedText = freed >= 1024 ? (freed / 1024.0).ToString("0.0") + "G" : freed + "M"; cleanResult = 0; outcome = "freed " + freed + " MB"; }
             }
@@ -609,34 +684,152 @@ class MemBall : Form
     // How the last clean trimmed memory, for the diagnostics report.
     static volatile string lastCleanPath = "none yet";
 
-    // Throws when nothing could be trimmed or memory cannot be read, so the ball shows "failed" instead of
-    // "already optimal" for a clean that did not happen.
-    static long DoClean()
+    static int NtMemoryList(int command)
+    {
+        int cmd = command;
+        return NtSetSystemInformation(80, ref cmd, 4); // SystemMemoryListInformation
+    }
+
+    static void AddItem(StringBuilder sb, string name)
+    {
+        if (sb.Length > 0) sb.Append(",");
+        sb.Append(name);
+    }
+
+    static int WindowsBuild()
+    {
+        try
+        {
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+            {
+                int b;
+                return k != null && int.TryParse(k.GetValue("CurrentBuild") as string, out b) ? b : 0;
+            }
+        }
+        catch { return 0; }
+    }
+
+    // Flushes the file-system caches of every ready fixed/removable volume (the "volume cache" area).
+    static bool FlushVolumeCaches()
+    {
+        int flushed = 0;
+        try
+        {
+            foreach (DriveInfo d in DriveInfo.GetDrives())
+            {
+                if (d.DriveType != DriveType.Fixed && d.DriveType != DriveType.Removable) continue;
+                if (!d.IsReady) continue;
+                // \\.\C: device path, GENERIC_WRITE, FILE_SHARE_READ|FILE_SHARE_WRITE, OPEN_EXISTING
+                IntPtr h = CreateFileW(@"\\.\" + d.Name.Substring(0, 2), 0x40000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                if (h == new IntPtr(-1) || h == IntPtr.Zero) continue;
+                try { if (FlushFileBuffers(h)) flushed++; }
+                finally { CloseHandle(h); }
+            }
+        }
+        catch (Exception ex) { LogOnce("flushvol", ex.Message); }
+        return flushed > 0;
+    }
+
+    // Cleans the memory areas enabled in cfg (the Mem Reduct set), returning the MB of physical memory freed.
+    // Throws when no enabled area could be cleaned or memory cannot be read, so the ball shows "failed"
+    // instead of "already optimal" for a clean that did not happen.
+    static long DoClean(Settings cfg)
     {
         ulong before = AvailPhys();
         bool was;
-        int p1 = RtlAdjustPrivilege(13, true, false, out was); // SeProfileSingleProcessPrivilege
-        int p2 = RtlAdjustPrivilege(5, true, false, out was);  // SeIncreaseQuotaPrivilege
-        int cmd = 2; // MemoryEmptyWorkingSets
-        int status = NtSetSystemInformation(80, ref cmd, 4); // SystemMemoryListInformation
-        if (status != 0)
+        RtlAdjustPrivilege(13, true, false, out was); // SeProfileSingleProcessPrivilege (memory lists)
+        RtlAdjustPrivilege(5, true, false, out was);  // SeIncreaseQuotaPrivilege (system file cache)
+
+        StringBuilder done = new StringBuilder(), failed = new StringBuilder();
+        int succeeded = 0;
+        int build = WindowsBuild();
+
+        // Working set. Not elevated: trim the processes we are allowed to touch instead.
+        if (cfg.CleanWorkingSet)
         {
-            // Expected when not elevated; when elevated it means the system-wide trim broke, so leave a trace.
-            LogOnce("clean-fallback", string.Format("NtSetSystemInformation 0x{0:X8} (privileges 0x{1:X8}, 0x{2:X8}); trimming per process instead", status, p1, p2));
-            // Not elevated: trim the processes we are allowed to touch. Most others refuse access, which is expected.
-            int trimmed = 0, total = 0;
-            foreach (Process p in Process.GetProcesses())
+            int st = NtMemoryList(2); // MemoryEmptyWorkingSets
+            if (st == 0) { succeeded++; AddItem(done, "working-set"); }
+            else
             {
-                total++;
-                try { if (EmptyWorkingSet(p.Handle)) trimmed++; }
-                catch (System.ComponentModel.Win32Exception) { }  // access denied
-                catch (InvalidOperationException) { }             // exited meanwhile
-                p.Dispose();
+                int trimmed = 0, total = 0;
+                foreach (Process p in Process.GetProcesses())
+                {
+                    total++;
+                    try { if (EmptyWorkingSet(p.Handle)) trimmed++; }
+                    catch (System.ComponentModel.Win32Exception) { }  // access denied
+                    catch (InvalidOperationException) { }             // exited meanwhile
+                    p.Dispose();
+                }
+                if (trimmed > 0) { succeeded++; AddItem(done, "working-set(per-process " + trimmed + "/" + total + ")"); }
+                else AddItem(failed, "working-set(0x" + st.ToString("X8") + ")");
             }
-            lastCleanPath = "per process, " + trimmed + "/" + total + " trimmed";
-            if (trimmed == 0) throw new InvalidOperationException("no process could be trimmed (not running as administrator?)");
         }
-        else lastCleanPath = "system-wide";
+
+        // System file cache: a working set of MAXSIZE_T flushes the cache working set.
+        if (cfg.CleanSystemFileCache)
+        {
+            SYSTEM_FILECACHE_INFORMATION sfci = new SYSTEM_FILECACHE_INFORMATION();
+            sfci.MinimumWorkingSet = sfci.MaximumWorkingSet = (UIntPtr)ulong.MaxValue;
+            int st = NtSetSystemInformationFileCache(81, ref sfci, Marshal.SizeOf(typeof(SYSTEM_FILECACHE_INFORMATION))); // SystemFileCacheInformationEx
+            if (st == 0) { succeeded++; AddItem(done, "system-file-cache"); }
+            else AddItem(failed, "system-file-cache(0x" + st.ToString("X8") + ")");
+        }
+
+        // Modified page list: write the modified pages out and drop them.
+        if (cfg.CleanModifiedList)
+        {
+            int st = NtMemoryList(3); // MemoryFlushModifiedList
+            if (st == 0) { succeeded++; AddItem(done, "modified-list"); }
+            else AddItem(failed, "modified-list(0x" + st.ToString("X8") + ")");
+        }
+
+        // Standby list: purge all cached pages.
+        if (cfg.CleanStandbyList)
+        {
+            int st = NtMemoryList(4); // MemoryPurgeStandbyList
+            if (st == 0) { succeeded++; AddItem(done, "standby-list"); }
+            else AddItem(failed, "standby-list(0x" + st.ToString("X8") + ")");
+        }
+
+        // Standby list, priority 0 (low priority).
+        if (cfg.CleanStandbyPriority0)
+        {
+            int st = NtMemoryList(5); // MemoryPurgeLowPriorityStandbyList
+            if (st == 0) { succeeded++; AddItem(done, "standby-low"); }
+            else AddItem(failed, "standby-low(0x" + st.ToString("X8") + ")");
+        }
+
+        // Volume cache (flush every ready volume).
+        if (cfg.CleanVolumeCache)
+        {
+            if (FlushVolumeCaches()) { succeeded++; AddItem(done, "volume-cache"); }
+            else AddItem(failed, "volume-cache");
+        }
+
+        // Registry cache (Windows 8.1+).
+        if (cfg.CleanRegistryCache && (build == 0 || build >= 9600))
+        {
+            int st = NtSetSystemInformationPtr(155, IntPtr.Zero, 0); // SystemRegistryReconciliationInformation
+            if (st == 0) { succeeded++; AddItem(done, "registry-cache"); }
+            else AddItem(failed, "registry-cache(0x" + st.ToString("X8") + ")");
+        }
+
+        // Combine memory lists (Windows 10+).
+        if (cfg.CleanCombineLists && (build == 0 || build >= 10240))
+        {
+            MEMORY_COMBINE_INFORMATION_EX combine = new MEMORY_COMBINE_INFORMATION_EX();
+            int st = NtSetSystemInformationCombine(130, ref combine, Marshal.SizeOf(typeof(MEMORY_COMBINE_INFORMATION_EX))); // SystemCombinePhysicalMemoryInformation
+            if (st == 0) { succeeded++; AddItem(done, "combine-lists"); }
+            else AddItem(failed, "combine-lists(0x" + st.ToString("X8") + ")");
+        }
+
+        lastCleanPath = "ok:" + (done.Length > 0 ? done.ToString() : "-") + (failed.Length > 0 ? " failed:" + failed : "");
+
+        if (succeeded == 0)
+            throw new InvalidOperationException(Lang.T("clean.needAdmin"));
+        if (failed.Length > 0)
+            LogOnce("clean-regions", "areas that could not be cleaned: " + failed + "; cleaned: " + done);
+
         System.Threading.Thread.Sleep(300);
         ulong after = AvailPhys();
         // Memory status unreadable: report a failure rather than a made-up amount.
@@ -1420,8 +1613,11 @@ class MemBall : Form
     void ApplyLanguage()
     {
         cleanItem.Text = Lang.T("menu.clean");
+        regionsItem.Text = Lang.T("menu.regions");
+        for (int i = 0; i < regionItems.Length; i++) regionItems[i].Text = Lang.T(CleanRegions.All[i].Key);
         hideItem.Text = Lang.T(userHidden ? "menu.show" : "menu.hide");
         settingsItem.Text = Lang.T("menu.settings");
+        adminItem.Text = Lang.T("menu.restartAdmin");
         exitItem.Text = Lang.T("menu.exit");
         if (trayExitItem != null) trayExitItem.Text = Lang.T("menu.exit");
     }
@@ -1430,8 +1626,17 @@ class MemBall : Form
 
     // Asks GitHub for the latest release on a worker thread. manual: from the settings window, so report
     // every outcome (and ignore "skip this version"); automatic checks stay silent unless there is news.
+    // This modified build must not be replaced by an upstream release, so update checks are switched off.
+    static readonly bool UpdatesEnabled = false;
+
     internal void CheckForUpdates(bool manual, IWin32Window owner, MethodInvoker done)
     {
+        if (!UpdatesEnabled)
+        {
+            if (manual && owner != null) MessageBox.Show(owner, Lang.T("upd.disabled"), "MemBall", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (done != null) done();
+            return;
+        }
         if (checkingUpdates)
         {
             // A check is already running (the automatic one): report its result to this manual request too,
@@ -1732,9 +1937,7 @@ class MemBall : Form
         sb.AppendLine("Executable: " + Application.ExecutablePath);
         sb.AppendLine("Windows: " + WindowsVersion() + (Environment.Is64BitOperatingSystem ? " (64-bit)" : " (32-bit)"));
         sb.AppendLine(".NET CLR: " + Environment.Version);
-        bool admin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
-                         .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-        sb.AppendLine("Administrator: " + (admin ? "yes" : "no"));
+        sb.AppendLine("Administrator: " + (IsElevated() ? "yes" : "no"));
         MEMSTATUS m = new MEMSTATUS();
         if (GlobalMemoryStatusEx(m))
             sb.AppendLine("Memory: " + (m.ullTotalPhys / 1073741824.0).ToString("0.0") + " GB, " + m.dwMemoryLoad + "% in use");
@@ -2038,6 +2241,19 @@ class MemBall : Form
             // (the hotkey line reads "not registered" here, since this mode never registers it).
             SetProcessDPIAware();
             using (MemBall mb = new MemBall()) File.WriteAllText(args[1], mb.BuildReport(), new UTF8Encoding(true));
+            return;
+        }
+        if (args.Length == 2 && args[0] == "--cleantest")
+        {
+            // Debug aid: run one clean with the current settings and write the outcome to a file.
+            SetProcessDPIAware();
+            using (MemBall mb = new MemBall())
+            {
+                string text;
+                try { text = "freed " + DoClean(mb.settings) + " MB\r\n" + lastCleanPath; }
+                catch (Exception ex) { text = "error: " + ex.Message + "\r\n" + lastCleanPath; }
+                File.WriteAllText(args[1], text, new UTF8Encoding(true));
+            }
             return;
         }
         if ((args.Length == 2 || args.Length == 3) && args[0] == "--menu")
