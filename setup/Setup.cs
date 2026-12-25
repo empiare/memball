@@ -12,16 +12,18 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("MemBall Setup")]
 [assembly: AssemblyProduct("MemBall")]
 [assembly: AssemblyDescription("MemBall Setup")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
-[assembly: AssemblyInformationalVersion("1.3.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyInformationalVersion("1.3.1")]
 
 static class Setup
 {
-    public static readonly string Version = "1.3.0";
-    public static readonly string InstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MemBall");
-    static readonly string AppExe = Path.Combine(InstallDir, "MemBall.exe");
-    static readonly string UninstallExe = Path.Combine(InstallDir, "uninstall.exe");
+    public static readonly string Version = "1.3.1";
+    public static readonly string DefaultInstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MemBall");
+    // The folder chosen in the wizard, or resolved from the registry when uninstalling; the paths below follow it.
+    public static string InstallDir = DefaultInstallDir;
+    static string AppExe { get { return Path.Combine(InstallDir, "MemBall.exe"); } }
+    static string UninstallExe { get { return Path.Combine(InstallDir, "uninstall.exe"); } }
     static readonly string StartMenuLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "MemBall.lnk");
     static readonly string DesktopLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "MemBall.lnk");
     const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MemBall";
@@ -78,12 +80,68 @@ static class Setup
         catch (UnauthorizedAccessException) { }
     }
 
-    public static bool AlreadyInstalled() { return File.Exists(AppExe); }
+    public static bool AlreadyInstalled() { return InstalledDir() != null; }
+
+    // ---------- install location ----------
+
+    // The folder MemBall is installed in now (registry first, then the default folder); null when not installed.
+    public static string InstalledDir()
+    {
+        try
+        {
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(UninstallKey))
+            {
+                string loc = k == null ? null : k.GetValue("InstallLocation") as string;
+                if (!string.IsNullOrEmpty(loc) && File.Exists(Path.Combine(loc, "MemBall.exe"))) return loc;
+            }
+        }
+        catch (Exception ex) { LogSetup("reading " + UninstallKey + " failed: " + ex.Message); }
+        if (File.Exists(Path.Combine(DefaultInstallDir, "MemBall.exe"))) return DefaultInstallDir;
+        return null;
+    }
+
+    // Uninstall runs as uninstall.exe inside the install folder (or from Setup.exe): find the folder it belongs to.
+    static string UninstallDir()
+    {
+        try
+        {
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(UninstallKey))
+            {
+                string loc = k == null ? null : k.GetValue("InstallLocation") as string;
+                if (!string.IsNullOrEmpty(loc)) return loc.TrimEnd('\\');
+            }
+        }
+        catch (Exception ex) { LogSetup("reading " + UninstallKey + " failed: " + ex.Message); }
+        string here = Path.GetDirectoryName(Application.ExecutablePath);
+        if (string.Equals(Path.GetFileName(Application.ExecutablePath), "uninstall.exe", StringComparison.OrdinalIgnoreCase) ||
+            File.Exists(Path.Combine(here, "MemBall.exe")))
+            return here;
+        return DefaultInstallDir;
+    }
+
+    // The folder typed or browsed to in the wizard: trimmed, absolute, and not a drive root.
+    public static string CleanDir(string dir)
+    {
+        dir = (dir ?? "").Trim().Trim('"');
+        if (dir.Length == 0) throw new ArgumentException(Lang.T("setup.dirEmpty"));
+        try { dir = Path.GetFullPath(dir); }
+        catch (Exception ex)
+        {
+            if (ex is ArgumentException || ex is NotSupportedException || ex is IOException || ex is System.Security.SecurityException)
+                throw new ArgumentException(Lang.T("setup.dirInvalid", dir));
+            throw;
+        }
+        string root = Path.GetPathRoot(dir) ?? "";
+        if (string.Equals(dir.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException(Lang.T("setup.dirRoot"));
+        return dir.TrimEnd('\\');
+    }
 
     // ---------- install ----------
 
-    public static void Install(bool autostart, bool desktopShortcut)
+    public static void Install(bool autostart, bool desktopShortcut, string dir)
     {
+        InstallDir = CleanDir(dir);
         StopMemBall();
         Directory.CreateDirectory(InstallDir);
         Extract("MemBall.exe", AppExe);
@@ -275,6 +333,7 @@ static class Setup
         // Quiet runs show nothing, so their failures go to %TEMP%\MemBall-setup.log (as do the others).
         if (uninstall)
         {
+            InstallDir = UninstallDir();
             if (quiet) { try { Uninstall(false); } catch (Exception ex) { LogSetup("quiet uninstall failed: " + ex); Environment.Exit(1); } }
             else Application.Run(new UninstallForm());
             RemoveFolderOnExit();
@@ -285,7 +344,7 @@ static class Setup
             // stopped for the update, so it is started again even if a later install step failed.
             Exception failure = null;
             bool installed = false;
-            try { Install(TaskExists(), File.Exists(DesktopLink)); installed = true; }
+            try { Install(TaskExists(), File.Exists(DesktopLink), InstalledDir() ?? DefaultInstallDir); installed = true; }
             catch (Exception ex) { failure = ex; }
             if (File.Exists(AppExe))
             {
@@ -301,7 +360,7 @@ static class Setup
         }
         else
         {
-            if (quiet) { try { Install(true, false); } catch (Exception ex) { LogSetup("quiet install failed: " + ex); Environment.Exit(1); } return; }
+            if (quiet) { try { Install(true, false, DefaultInstallDir); } catch (Exception ex) { LogSetup("quiet install failed: " + ex); Environment.Exit(1); } return; }
             Application.Run(new SetupForm());
         }
     }
@@ -396,14 +455,40 @@ class SetupForm : SetupWindow
 {
     readonly CheckBox autoBox, desktopBox, runBox;
     readonly Label status;
-    readonly Button install, cancel;
+    readonly Button install, cancel, browse;
+    readonly TextBox dirBox;
+    readonly bool fixedDir; // updating an existing install: the folder cannot be changed
     bool finished;
 
     public SetupForm() : base(Lang.T("setup.title", Setup.Version))
     {
-        AddLabel(Lang.T(Setup.AlreadyInstalled() ? "setup.update" : "setup.header", Setup.Version), true, Color.Empty);
+        string installed = Setup.InstalledDir();
+        fixedDir = installed != null;
+        AddLabel(Lang.T(fixedDir ? "setup.update" : "setup.header", Setup.Version), true, Color.Empty);
         AddLabel(Lang.T("setup.desc"), false, Color.Empty);
-        AddLabel(Lang.T("setup.location") + ":  " + Setup.InstallDir, false, SystemColors.GrayText).Margin = new Padding(0, P(8), 0, P(8));
+
+        // Install folder: editable for a fresh install, fixed to the folder in use when updating.
+        FlowLayoutPanel locRow = new FlowLayoutPanel();
+        locRow.AutoSize = true;
+        locRow.WrapContents = false;
+        locRow.Margin = new Padding(0, P(8), 0, P(4));
+        Label locCap = new Label();
+        locCap.Text = Lang.T("setup.location");
+        locCap.AutoSize = true;
+        locCap.Margin = new Padding(0, P(6), P(6), 0);
+        dirBox = new TextBox();
+        dirBox.Text = installed ?? Setup.DefaultInstallDir;
+        dirBox.Width = P(230);
+        dirBox.Enabled = !fixedDir;
+        dirBox.Margin = new Padding(0, P(3), P(4), 0);
+        browse = MakeButton(Lang.T("setup.browse"));
+        browse.Enabled = !fixedDir;
+        browse.Margin = new Padding(0);
+        browse.Click += delegate { BrowseDir(); };
+        locRow.Controls.Add(locCap);
+        locRow.Controls.Add(dirBox);
+        locRow.Controls.Add(browse);
+        body.Controls.Add(locRow);
 
         autoBox = AddCheck(Lang.T("set.autostart"), true);
         desktopBox = AddCheck(Lang.T("setup.desktop"), false);
@@ -439,6 +524,18 @@ class SetupForm : SetupWindow
         AddButtons(install, cancel);
     }
 
+    void BrowseDir()
+    {
+        using (FolderBrowserDialog d = new FolderBrowserDialog())
+        {
+            d.Description = Lang.T("setup.chooseDir");
+            d.ShowNewFolderButton = true;
+            string cur = dirBox.Text.Trim();
+            if (cur.Length > 0 && Directory.Exists(cur)) d.SelectedPath = cur;
+            if (d.ShowDialog(this) == DialogResult.OK) dirBox.Text = d.SelectedPath;
+        }
+    }
+
     void OnInstall()
     {
         if (finished)
@@ -455,14 +552,22 @@ class SetupForm : SetupWindow
             Close();
             return;
         }
-        install.Enabled = cancel.Enabled = autoBox.Enabled = desktopBox.Enabled = false;
+        string dir;
+        try { dir = Setup.CleanDir(dirBox.Text); }
+        catch (ArgumentException ex)
+        {
+            MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            dirBox.Focus();
+            return;
+        }
+        install.Enabled = cancel.Enabled = autoBox.Enabled = desktopBox.Enabled = dirBox.Enabled = browse.Enabled = false;
         status.Text = Lang.T("setup.installing");
         status.Visible = true;
         Cursor = Cursors.WaitCursor;
         Application.DoEvents();
         try
         {
-            Setup.Install(autoBox.Checked, desktopBox.Checked);
+            Setup.Install(autoBox.Checked, desktopBox.Checked, dir);
             finished = true;
             status.Text = Lang.T("setup.done");
             status.ForeColor = Color.FromArgb(0, 128, 72);
@@ -476,6 +581,7 @@ class SetupForm : SetupWindow
             status.Visible = false;
             MessageBox.Show(this, Lang.T("setup.failed", ex.Message), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             install.Enabled = cancel.Enabled = autoBox.Enabled = desktopBox.Enabled = true;
+            dirBox.Enabled = browse.Enabled = !fixedDir;
         }
         finally { Cursor = Cursors.Default; }
     }
