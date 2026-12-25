@@ -1,4 +1,4 @@
-﻿// MemBall: floating memory / network widget with one-click memory trim.
+﻿// MemBall: floating memory widget with one-click memory trim.
 // Rendered as a per-pixel-alpha layered window for smooth edges and a soft shadow.
 using System;
 using System.Collections.Generic;
@@ -8,7 +8,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
@@ -116,16 +115,13 @@ class MemBall : Form
     MethodInvoker manualDone;
     bool balloonIsUpdate;        // the last tray balloon announced an update
 
-    // Logical layout (96 dpi units)
-    const float Margin_ = 5, PanelW = 41.7f, PanelH = 122f, Radius = 20.85f, RadiusTop = 20.85f;
+    // Logical layout (96 dpi units): a plain round ball, PanelH == PanelW
+    const float Margin_ = 5, PanelW = 41.7f, PanelH = 41.7f, Radius = 20.85f, RadiusTop = 20.85f;
 
     float s;   // pixels per layout unit: display scaling times the ball size setting
     float dpi; // display scaling (1 = 96 dpi)
     int load;
     float shownLoad = -1;
-    double upBps, downBps;
-    Dictionary<string, long[]> lastNic; // adapter id -> { bytes sent, bytes received } at lastTick
-    DateTime lastTick;
 
     // Clean animation state
     volatile bool cleanWorkDone;
@@ -512,41 +508,6 @@ class MemBall : Form
         if (GlobalMemoryStatusEx(m)) load = (int)m.dwMemoryLoad;
         if (shownLoad < 0) shownLoad = load;
         if (Math.Abs(shownLoad - TargetLoad()) > 0.05f) animTimer.Start();
-
-        NetworkInterface[] nics;
-        try { nics = NetworkInterface.GetAllNetworkInterfaces(); }
-        catch (Exception ex) { LogOnce("nics", ex.ToString()); upBps = downBps = 0; lastNic = null; return; }
-
-        // Counters are cumulative per adapter, so only adapters seen in both samples contribute;
-        // an adapter appearing or vanishing (VPN, Wi-Fi reconnect) must not add its lifetime total.
-        Dictionary<string, long[]> cur = new Dictionary<string, long[]>();
-        foreach (NetworkInterface ni in nics)
-        {
-            try
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
-                IPInterfaceStatistics st = ni.GetIPStatistics();
-                cur[ni.Id] = new long[] { st.BytesSent, st.BytesReceived };
-            }
-            catch { } // one adapter that cannot be read is skipped; the others still count
-        }
-        DateTime now = DateTime.UtcNow;
-        if (lastNic != null)
-        {
-            long ds = 0, dr = 0;
-            foreach (KeyValuePair<string, long[]> kv in cur)
-            {
-                long[] prev;
-                if (!lastNic.TryGetValue(kv.Key, out prev)) continue;
-                ds += Math.Max(0, kv.Value[0] - prev[0]); // a counter reset reads as 0, not negative
-                dr += Math.Max(0, kv.Value[1] - prev[1]);
-            }
-            double sec = Math.Max(0.2, (now - lastTick).TotalSeconds);
-            upBps = ds / sec;
-            downBps = dr / sec;
-        }
-        lastNic = cur; lastTick = now;
     }
 
     // While cleaning the ring drains to zero, then refills to the new value.
@@ -588,14 +549,6 @@ class MemBall : Form
     static float Step(float v, float target, float step)
     {
         return v < target ? Math.Min(target, v + step) : Math.Max(target, v - step);
-    }
-
-    static void SplitSpeed(double b, out string num, out string unit)
-    {
-        double k = b / 1024;
-        if (k < 1000) { num = k.ToString(k < 100 ? "0.0" : "0"); unit = "K/s"; return; }
-        double mb = k / 1024;
-        num = mb.ToString(mb < 100 ? "0.0" : "0"); unit = "M/s";
     }
 
     // ---------- memory areas (the Mem Reduct set) ----------
@@ -1056,9 +1009,6 @@ class MemBall : Form
         }
 
         cen.Dispose();
-
-        DrawSpeed(g, p, p.Y + S(56.2f), true, upBps);
-        DrawSpeed(g, p, p.Y + S(87.2f), false, downBps);
     }
 
     // Draws text at the given pixel size, shrinking it in small steps until it is no wider than maxW
@@ -1073,42 +1023,6 @@ class MemBall : Form
             }
             size *= 0.92f;
         }
-    }
-
-    // One speed row: small arrow at left, value, unit underneath.
-    void DrawSpeed(Graphics g, RectangleF p, float y, bool up, double bps)
-    {
-        string num, unit;
-        SplitSpeed(bps, out num, out unit);
-        Color ac = up ? Theme.Up : Theme.Down;
-        float ax = p.X + S(9.5f), ay = y + S(5f), hw = S(2f), hh = S(2f), stem = S(2.2f);
-
-        using (SolidBrush ab = new SolidBrush(ac))
-        using (Pen sp = new Pen(ac, S(1.1f)))
-        {
-            if (up)
-            {
-                g.FillPolygon(ab, new PointF[] { new PointF(ax, ay - hh - stem / 2), new PointF(ax - hw, ay - stem / 2), new PointF(ax + hw, ay - stem / 2) });
-                g.DrawLine(sp, ax, ay - stem / 2, ax, ay + stem);
-            }
-            else
-            {
-                g.FillPolygon(ab, new PointF[] { new PointF(ax, ay + hh + stem / 2), new PointF(ax - hw, ay + stem / 2), new PointF(ax + hw, ay + stem / 2) });
-                g.DrawLine(sp, ax, ay + stem / 2, ax, ay - stem);
-            }
-        }
-
-        StringFormat lf = new StringFormat(StringFormat.GenericTypographic);
-        lf.LineAlignment = StringAlignment.Center;
-        lf.FormatFlags |= StringFormatFlags.NoWrap;
-        float tx = p.X + S(16.5f);
-        using (Font nf = new Font("Microsoft YaHei UI", S(10.5f), FontStyle.Regular, GraphicsUnit.Pixel))
-        using (SolidBrush wb = new SolidBrush(Color.FromArgb(234, 234, 236)))
-            g.DrawString(num, nf, wb, new RectangleF(tx, y - S(6.5f), p.Right - tx, S(13f)), lf);
-        using (Font uf = new Font("Microsoft YaHei UI", S(7.5f), FontStyle.Regular, GraphicsUnit.Pixel))
-        using (SolidBrush ub = new SolidBrush(Color.FromArgb(175, 176, 180)))
-            g.DrawString(unit, uf, ub, new RectangleF(tx + S(1f), y + S(8f), p.Right - tx, S(9f)), lf);
-        lf.Dispose();
     }
 
     // ---------- interaction ----------

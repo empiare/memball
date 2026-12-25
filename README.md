@@ -4,7 +4,7 @@
 
 **English** | [简体中文](README.zh-CN.md) | [Français](README.fr.md)
 
-A floating memory ball for Windows: it shows memory use and live network speed at the edge of your screen, and cleans memory in one click.
+A floating memory ball for Windows: it shows memory use at the edge of your screen, and cleans memory in one click.
 
 MemBall was built with [Claude Code](https://claude.com/claude-code): the code, the installer and the translations were written by Claude, and the full commit history is public.
 
@@ -15,7 +15,6 @@ MemBall was built with [Claude Code](https://claude.com/claude-code): the code, 
 ## Features
 
 - **Memory ring**: live memory use in percent; blue below 60%, orange from 60 to 80%, red above 80%
-- **Network speed**: upload and download
 - **One-click clean**: click the ball to trim the working sets of running programs; it shows how much memory was freed
 - **Scheduled cleaning**: optionally clean every 5 to 720 minutes; a clean that falls due during a full-screen game or video waits until it ends
 - **Edge docking**: drop it near the left or right screen edge and it snaps there; when the mouse leaves, it tucks into a thin strip that still shows memory use, and slides back out when the mouse touches the edge

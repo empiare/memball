@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **Français**
 
-Une boule flottante pour Windows : elle affiche la mémoire utilisée et le débit réseau en direct au bord de l'écran, et nettoie la mémoire en un clic.
+Une boule flottante pour Windows : elle affiche la mémoire utilisée en direct au bord de l'écran, et nettoie la mémoire en un clic.
 
 MemBall a été créé avec [Claude Code](https://claude.com/claude-code) : le code, l'installateur et les traductions ont été écrits par Claude, et tout l'historique des commits est public.
 
@@ -13,7 +13,6 @@ MemBall a été créé avec [Claude Code](https://claude.com/claude-code) : le c
 ## Fonctionnalités
 
 - **Anneau de mémoire** : mémoire utilisée en pourcentage, en direct ; bleu sous 60 %, orange de 60 à 80 %, rouge au-delà de 80 %
-- **Débit réseau** : envoi et réception
 - **Nettoyage en un clic** : cliquez sur la boule pour réduire les jeux de travail des programmes ; elle indique la quantité de mémoire libérée
 - **Nettoyage programmé** : en option, toutes les 5 à 720 minutes ; un nettoyage prévu pendant un jeu ou une vidéo en plein écran attend la fin
 - **Ancrage au bord** : déposez-la près du bord gauche ou droit de l'écran et elle s'y accroche ; quand la souris s'éloigne, elle se rentre en une fine barre qui affiche toujours la mémoire utilisée, et ressort quand la souris touche le bord

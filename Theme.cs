@@ -15,8 +15,6 @@ static class Theme
     public static Color Hint = Color.FromArgb(150, 196, 255);        // "click to clean" text
     public static Color Ring1 = Color.FromArgb(112, 196, 255);       // ring below 60%, gradient start
     public static Color Ring2 = Color.FromArgb(76, 128, 250);        // ring below 60%, gradient end (also tray and logo)
-    public static Color Up = Color.FromArgb(80, 200, 255);           // upload arrow
-    public static Color Down = Color.FromArgb(150, 130, 255);        // download arrow
 
     // 0 check mark, 1 ring, 2 lightning bolt, 3 four-point sparkle
     public static int Glyph = 3;
